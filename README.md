@@ -117,3 +117,7 @@ Each step is one module in `src/fv/`, joined in `pipeline.py`. Drawing is in `ov
 - Detection: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0, which applies to anything you distribute or host with it).
 - Space control follows the pitch-control idea shared by [Friends of Tracking](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking).
 - Demo footage © LALIGA, from the official LALIGA EA SPORTS YouTube channel.
+
+## Licence
+
+[AGPL-3.0](LICENSE). You can use, change and share this. If you distribute it or run it as a service, you must share your source code under the same licence. The demo footage is not covered.
