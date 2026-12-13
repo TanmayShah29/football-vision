@@ -1,28 +1,27 @@
 [project]
 name = "football-vision"
 version = "0.1.0"
-description = "Football (soccer) computer vision: player/team/ball tracking, pitch homography, events and an LLM layer"
+description = "Football (soccer) computer vision: from broadcast video to match analysis"
 authors = [
     { name = "Tanmay Shah" }
 ]
 requires-python = ">=3.11"
 dependencies = [
     "gdown>=6.5.2",
-    "kaggle>=2.2.5",
     "numpy>=2.4.6",
     "opencv-python>=5.1.0.95",
-    "pandas>=3.1.2",
-    "pyarrow>=26.0.1",
-    "python-dotenv>=1.2.4",
     "pyyaml>=6.0.4",
     "scikit-learn>=1.9.1",
     "sports",
+    "starlette>=1.10.0",
+    "static-ffmpeg>=3.0",
     "supervision>=0.33.2",
     "tqdm>=4.70.1",
     "trackers>=2.7.1",
     "transformers>=5.27.0",
     "ultralytics>=8.4.232",
     "umap-learn>=0.6.0",
+    "uvicorn>=0.56.0",
 ]
 
 [project.scripts]
@@ -36,10 +35,11 @@ build-backend = "uv_build"
 module-name = "fv"
 
 [tool.uv.sources]
-sports = { git = "https://github.com/roboflow/sports.git" }
+sports = { url = "https://github.com/roboflow/sports/archive/7ce6a2f7e062f1765e8a074e3efded5eaa39aa9b.zip" }
 
 [dependency-groups]
 dev = [
+    "httpx>=0.29.0",
     "pytest>=9.2.0",
     "ruff>=0.17.6",
 ]
@@ -50,4 +50,3 @@ target-version = "py311"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "--ignore-glob=.env*"

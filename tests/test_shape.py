@@ -39,3 +39,9 @@ def test_line_events_do_not_repeat_and_skip_an_attacking_team():
                  np.r_[np.full(50, 60.0), np.full(50, 80.0)]]
     assert [e["frame"] for e in shape.line_moves(line, 25, 8, 52.5) if e["frame"] < 70] == [50]
     assert all(e["team"] == 0 for e in shape.line_moves(line, 25, 8, 52.5))
+
+
+def test_first_reading_fills_only_a_short_start():
+    x = np.r_[np.full(3, np.nan), 0.4, 0.6, np.nan]
+    assert shape.lead_in(x, 5)[:4].tolist() == [0.4] * 4
+    assert np.isnan(shape.lead_in(x, 2)[:3]).all() and np.isnan(shape.lead_in(x, 5)[-1])

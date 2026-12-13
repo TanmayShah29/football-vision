@@ -1,32 +1,22 @@
-# data and artefacts
+# downloads, results and models
 data/
 cache/
 weights/
 outputs/*
 !outputs/.gitkeep
-!outputs/linkedin_post.md
-!outputs/resume_bullets.md
-*.pt
-*.onnx
-*.engine
 
-# secrets
-.env
-.env.*
-!.env.example
-kaggle.json
-
-# python / tooling
+# python and tools
 .venv/
 .uv-cache/
+.yolo/
 __pycache__/
 *.pyc
 .pytest_cache/
 .ruff_cache/
-.ipynb_checkpoints/
-runs/
 .DS_Store
-.yolo/
 
-# broadcast frames are not ours to publish
-labels/*.jpg
+# local only
+.env
+.env.*
+.claude/
+dev/

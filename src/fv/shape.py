@@ -46,6 +46,17 @@ def steady(x: np.ndarray, window: int) -> np.ndarray:
     return out
 
 
+def lead_in(x: np.ndarray, longest: int) -> np.ndarray:
+    """Start a series with its first reading when that comes within `longest` frames, so the
+    screen isn't blank while the first measurements settle."""
+    known = np.isfinite(x.reshape(len(x), -1)).all(axis=1)
+    first = int(np.argmax(known))
+    out = x.copy()
+    if known.any() and first <= longest:
+        out[:first] = x[first]
+    return out
+
+
 def space_leads(share: np.ndarray, margin: float) -> list[dict]:
     """Events when a team takes over most of the space in view: its share passes 50% + `margin`
     after the other team last held such a lead."""

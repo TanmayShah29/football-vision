@@ -1,8 +1,7 @@
-"""Load configs/default.yaml (optionally merged with an override file) and .env secrets."""
+"""Load configs/default.yaml (optionally merged with an override file)."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Any
 
@@ -30,11 +29,3 @@ def resolve(rel: str | Path) -> Path:
     """Resolve a config path relative to the repo root."""
     p = Path(rel)
     return p if p.is_absolute() else ROOT / p
-
-
-def get_secret(name: str) -> str | None:
-    """Read a secret from the environment or .env. Never print the value."""
-    from dotenv import load_dotenv
-
-    load_dotenv(ROOT / ".env")
-    return os.environ.get(name) or None

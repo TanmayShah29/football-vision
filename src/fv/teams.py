@@ -58,14 +58,14 @@ def sample_tracks(tracks: list[sv.Detections], person_ids: set[int], k: int
 
 
 class SiglipEmbedder:
-    def __init__(self, model_id: str, device: str, batch: int) -> None:
+    def __init__(self, model_id: str, device: str, batch: int, folder: str) -> None:
         import torch
         from transformers import AutoImageProcessor, SiglipVisionModel
 
         self.torch = torch
         self.device = device
-        self.model = SiglipVisionModel.from_pretrained(model_id).to(device).eval()
-        self.proc = AutoImageProcessor.from_pretrained(model_id)
+        self.model = SiglipVisionModel.from_pretrained(model_id, cache_dir=folder).to(device).eval()
+        self.proc = AutoImageProcessor.from_pretrained(model_id, cache_dir=folder)
         self.batch = batch
 
     def __call__(self, crops_bgr: list[np.ndarray]) -> np.ndarray:

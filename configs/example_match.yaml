@@ -1,0 +1,9 @@
+# Example match settings: the demo video, Real Madrid 2-1 Barcelona, LaLiga 2025/26.
+# Use with: python -m fv run clip.mp4 --config configs/example_match.yaml
+overlay:
+  team_names: ["Real Madrid", "Barcelona"]   # lighter shirts first
+match:
+  clock_at_start: "41:19"
+  # An estimate, not a measurement: the published full-time split. Always shown as "est.".
+  # Remove it to show the possession measured in the clip.
+  possession_estimate: [32, 68]

@@ -9,11 +9,12 @@ import numpy as np
 
 from fv.live import clock_text
 from fv.overlay.style import card, draw_text, hex_bgr, paste, text_size
+from fv.shape import lead_in
 
 WHITE, MUTED, FAINT = (245, 245, 245), (165, 158, 150), (62, 54, 46)
-ROWS = (("possession", "POSSESSION"), ("passes", "PASSES"), ("recoveries", "BALL WINS"),
-        ("box_entries", "BOX ENTRIES"), ("distance_m", "DISTANCE"),
-        ("top_speed_kmh", "TOP SPEED"))
+ROWS = (("possession", "Possession"), ("passes", "Passes"), ("recoveries", "Ball wins"),
+        ("box_entries", "Box entries"), ("distance_m", "Distance"),
+        ("top_speed_kmh", "Top speed"))
 EVENTS = {"pass": "completed a pass", "recovery": "won the ball", "box_entry": "into the box", "sprint": "sprint",
           "long_pass": "long pass", "space": "controls the space",
           "line_up": "line pushes up to", "line_back": "line drops to"}
@@ -62,16 +63,24 @@ class Dashboard:
         self.rect = LAYOUTS[layout]
         self.v, self.feed, self.wide = values, feed, wide
         self.poss = possession_team.copy()  # the last team on the ball keeps it until it changes
+        held = np.flatnonzero(self.poss >= 0)
+        if len(held) and held[0] <= fps:
+            self.poss[:held[0]] = self.poss[held[0]]
         for f in range(1, len(self.poss)):
             if self.poss[f] < 0:
                 self.poss[f] = self.poss[f - 1]
-        self.fps, self.c0, self.space = fps, clock_start or 0.0, space_share
+        self.fps, self.c0 = fps, clock_start or 0.0
+        self.space = None if space_share is None else lead_in(space_share, round(fps))
         self.colors = [hex_bgr(c) for c in ov["team_colors"]]
         self.names = ov["team_names"]
         self.bg, self.panel = hex_bgr(dc["background"]), hex_bgr(dc["panel"])
         self.estimate = cfg["match"]["possession_estimate"]
-        self.shape = shape
+        self.shape = {k: lead_in(v, round(fps)) for k, v in shape.items()} if shape else None
         self.span, self.k = dc["timeline_seconds"], dc["feed_items"]
+
+    def _history(self, i: int) -> int:
+        """Frames shown by the rolling panels: the full span, or all there is early in a clip."""
+        return min(round(self.span * self.fps), i + 1)
 
     def _clock(self, i: float) -> str:
         return clock_text(self.c0 + i / self.fps)
@@ -102,17 +111,17 @@ class Dashboard:
         cw = text_size("00:00", 28)[0]
         draw_text(img, clk, (x + w - 20 - cw, mid - 12), 28, WHITE)
         tracking = bool(self.wide[i])
-        state = "TRACKING" if tracking else "STATS HELD"
-        sw = text_size(state, 13)[0]
+        state = "Tracking" if tracking else "Stats held"
+        sw = text_size(state, 15)[0]
         sx = x + w - 20 - cw - 32 - sw
         if sx - 20 > cx:
             card(img, sx - 20, mid - 5, 10, 10, LIVE if tracking else HELD, 1.0, radius=5)
-            draw_text(img, state, (sx, mid - 6), 13, MUTED)
+            draw_text(img, state, (sx, mid - 6), 15, MUTED)
 
     def stats(self, img: np.ndarray, i: int) -> None:
         x, y, w, h = self.rect["stats"]
         self._panel(img, (x, y, w, h))
-        if self.estimate is not None:
+        if h >= 560:
             self._match_stats(img, i)
             return
         pad, foot = 22, 34
@@ -122,31 +131,34 @@ class Dashboard:
             a, b = self.v[key][i]
             draw_text(img, fmt(key, a), (x + pad, yy), 24, WHITE)
             self._right(img, fmt(key, b), x + w - pad, yy, 24, WHITE)
-            lw = text_size(label, 13)[0]
-            draw_text(img, label, (x + (w - lw) // 2, yy + 5), 13, MUTED)
+            lw = text_size(label, 15)[0]
+            draw_text(img, label, (x + (w - lw) // 2, yy + 5), 15, MUTED)
             self._split_bar(img, x + pad, yy + 34, w - 2 * pad, 7, a / (a + b) if a + b else 0.5)
         draw_text(img, f"Counting since {self._clock(0)}, players in view",
-                  (x + pad, y + h - 30), 13, MUTED, bold=False)
+                  (x + pad, y + h - 30), 15, MUTED, bold=False)
 
     def _match_stats(self, img: np.ndarray, i: int) -> None:
-        """Estimated match possession, space control over time, and both teams' shape now."""
+        """Possession (a supplied match estimate, or measured so far), space control over time, and both teams' shape now."""
         x, y, w, h = self.rect["stats"]
         pad = 22
         x0, x1 = x + pad, x + w - pad
-        a, b = self.estimate
-        draw_text(img, "MATCH POSSESSION (EST.)", (x0, y + 18), 13, MUTED)
-        draw_text(img, f"{a}%", (x0, y + 44), 40, WHITE)
-        self._right(img, f"{b}%", x1, y + 44, 40, WHITE)
-        self._split_bar(img, x0, y + 94, x1 - x0, 10, a / (a + b))
+        if self.estimate is not None:
+            label, share = "Match possession (est.)", self.estimate[0] / sum(self.estimate)
+        else:
+            label, share = "Possession in this clip", self.v["possession"][i][0]
+        draw_text(img, label, (x0, y + 18), 15, MUTED)
+        draw_text(img, f"{share:.0%}", (x0, y + 44), 40, WHITE)
+        self._right(img, f"{1 - share:.0%}", x1, y + 44, 40, WHITE)
+        self._split_bar(img, x0, y + 94, x1 - x0, 10, share)
 
         cv2.line(img, (x0, y + 126), (x1, y + 126), FAINT, 1)
-        draw_text(img, "WHO CONTROLS THE SPACE", (x0, y + 144), 13, MUTED)
+        draw_text(img, "Who controls the space", (x0, y + 144), 15, MUTED)
         self._space_graph(img, i, x0, y + 172, x1 - x0, 170)
 
         cv2.line(img, (x0, y + 364), (x1, y + 364), FAINT, 1)
-        draw_text(img, "TEAM SHAPE (PLAYERS IN VIEW)", (x0, y + 382), 13, MUTED)
-        rows = (("width_m", "WIDTH", "m"), ("line_m", "DEFENSIVE LINE", "m"),
-                ("speed_kmh", "AVERAGE SPEED", "km/h"))
+        draw_text(img, "Team shape, players in view", (x0, y + 378), 15, MUTED)
+        rows = (("width_m", "Width", "m"), ("line_m", "Defensive line", "m"),
+                ("speed_kmh", "Average speed", "km/h"))
         step = (h - 412) // len(rows)
         for r, (key, label, unit) in enumerate(rows):
             yy = y + 410 + r * step
@@ -155,15 +167,15 @@ class Dashboard:
                 draw_text(img, f"{u:.0f} {unit}", (x0, yy), 22, WHITE)
             if np.isfinite(v):
                 self._right(img, f"{v:.0f} {unit}", x1, yy, 22, WHITE)
-            lw = text_size(label, 13)[0]
-            draw_text(img, label, (x + (w - lw) // 2, yy + 4), 13, MUTED)
+            lw = text_size(label, 15)[0]
+            draw_text(img, label, (x + (w - lw) // 2, yy + 4), 15, MUTED)
             if np.isfinite(u) and np.isfinite(v):
                 self._split_bar(img, x0, yy + 32, x1 - x0, 5, u / (u + v) if u + v else 0.5)
 
     def _space_graph(self, img, i: int, x: int, y: int, w: int, h: int) -> None:
         """Area chart: team 0's share of the space fills from the bottom, team 1's from the top."""
-        n = round(self.span * self.fps)
-        fr = np.round(i - n + (np.arange(w) + 1) * n / w).astype(int)
+        n = self._history(i)
+        fr = i - n + np.ceil((np.arange(w) + 1) * n / w).astype(int)
         s = np.where(fr >= 0, self.space[np.clip(fr, 0, None)], np.nan)
         known = np.isfinite(s)
         split = y + np.round((1 - np.nan_to_num(s, nan=0.5)) * h).astype(int)
@@ -187,8 +199,8 @@ class Dashboard:
             paste(img, r, x + 10, y + 10, 1.0, radius=10)
         yy = y + h - 48
         s = self.space[i] if self.space is not None else np.nan
-        label = "SPACE IN VIEW"
-        draw_text(img, label, (x + (w - text_size(label, 12)[0]) // 2, yy + 3), 12, MUTED)
+        label = "Space in view"
+        draw_text(img, label, (x + (w - text_size(label, 15)[0]) // 2, yy + 3), 15, MUTED)
         if np.isfinite(s):
             draw_text(img, f"{s:.0%}", (x + 20, yy), 17, WHITE)
             self._right(img, f"{1 - s:.0%}", x + w - 20, yy, 17, WHITE)
@@ -201,6 +213,9 @@ class Dashboard:
         self._panel(img, (x, y, w, h))
         k = min(self.k, h // 42)
         past = [e for e in self.feed if e["frame"] <= i][-k:][::-1]
+        if not past:
+            draw_text(img, "Watching for passes, runs and shape changes", (x + 18, y + h // 2 - 9), 17,
+                      MUTED, bold=False)
         step = (h - 16) / max(1, len(past))
         for r, e in enumerate(past):
             yy = round(y + 8 + r * step + step / 2) - 9
@@ -214,10 +229,10 @@ class Dashboard:
         """Who had the ball over the last `timeline_seconds`, newest at the right edge."""
         x, y, w, h = self.rect["timeline"]
         self._panel(img, (x, y, w, h))
-        draw_text(img, "WHO HAD THE BALL", (x + 20, y + 14), 13, MUTED)
+        draw_text(img, "Who had the ball", (x + 20, y + 14), 15, MUTED)
         x0, bw, by, bh = x + 20, w - 40, y + 62, 34
-        n = round(self.span * self.fps)
-        fr = i - n + np.round((np.arange(bw) + 1) * n / bw).astype(int)
+        n = self._history(i)
+        fr = i - n + np.ceil((np.arange(bw) + 1) * n / bw).astype(int)
         t = np.where(fr >= 0, self.poss[np.clip(fr, 0, None)], -2)
         strip = np.empty((1, bw, 3), np.uint8)
         strip[:] = FAINT
@@ -230,13 +245,14 @@ class Dashboard:
                 ex = x0 + round((e["frame"] - (i - n)) * bw / n)
                 tri = np.array([[ex - 6, by - 14], [ex + 6, by - 14], [ex, by - 4]])
                 cv2.fillPoly(img, [tri], self.colors[e["team"]], cv2.LINE_AA)
-        now = self.c0 + i / self.fps
-        for s in range(int(np.ceil((now - self.span) / 5)) * 5, int(now) + 1, 5):
-            tx = x0 + round((s - (now - self.span)) * bw / self.span)
-            tw = text_size(clock_text(s), 13)[0]
+        now, span = self.c0 + i / self.fps, n / self.fps
+        gap = 5 if span >= 8 else 1
+        for s in range(int(np.ceil((now - span) / gap)) * gap, int(now) + 1, gap):
+            tx = x0 + round((s - (now - span)) * bw / span)
+            tw = text_size(clock_text(s), 15)[0]
             if s >= self.c0 and x0 <= tx - tw // 2 and tx + tw // 2 <= x0 + bw:
                 cv2.line(img, (tx, by + bh), (tx, by + bh + 6), MUTED, 1)
-                draw_text(img, clock_text(s), (tx - tw // 2, by + bh + 12), 13, MUTED, bold=False)
+                draw_text(img, clock_text(s), (tx - tw // 2, by + bh + 12), 15, MUTED, bold=False)
 
     def compose(self, video: np.ndarray, i: int, radar: np.ndarray | None,
                 crop_x: int | None = None) -> np.ndarray:

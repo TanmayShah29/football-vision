@@ -5,10 +5,9 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from tqdm import tqdm
-
 from fv import cache
 from fv.config import resolve
+from fv.progress import track
 from fv.video import H264Writer, probe, read_frames
 
 
@@ -41,7 +40,7 @@ def _fresh(out: Path, n_frames: int, params: dict, upstream: Path | None = None)
 
 def detection_params(cfg: dict) -> dict:
     keys = ("imgsz", "conf", "nms_iou")
-    return {"backend": cfg["detector"]["backend"], "weights": cfg["models"]["player"]["weights"],
+    return {"weights": cfg["models"]["player"]["weights"],
             **{k: cfg["inference"][k] for k in keys}}
 
 
@@ -62,8 +61,8 @@ def run_detection(cfg: dict, clip: Path, device: str, max_frames: int | None = N
     if pm.get("params") == params and pm.get("total") == total:
         frames, infer_s = cache.load_frames(part), pm["infer_seconds"]
     done = len(frames)
-    for k, batch in enumerate(tqdm(_batched(read_frames(clip, max_frames), det.batch),
-                                   total=-(-total // det.batch), desc="detect", unit="batch")):
+    for k, batch in enumerate(track(_batched(read_frames(clip, max_frames), det.batch),
+                                    -(-total // det.batch), "players")):
         if (k + 1) * det.batch <= done:
             continue
         if k % 50 == 0 and len(frames) > done:
@@ -73,7 +72,7 @@ def run_detection(cfg: dict, clip: Path, device: str, max_frames: int | None = N
         frames.extend(det(batch))
         infer_s += time.perf_counter() - t0
     cache.save_frames(out, frames, {
-        "stage": "detection", "params": params, "model": det.name, "backend": cfg["detector"]["backend"],
+        "stage": "detection", "params": params, "model": det.name,
         "device": device, "imgsz": cfg["inference"]["imgsz"], "n_frames": len(frames),
         "infer_seconds": round(infer_s, 2), "infer_fps": round(len(frames) / infer_s, 2),
     })
@@ -136,7 +135,7 @@ def run_ball(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
             if str(z["key"]) == key:
                 sl_xy, sl_conf, done, secs = z["xy"], z["conf"], int(z["done"]), float(z["secs"])
         look = many_small_people(cfg, dets, probe(clip).height)
-        for i, frame in enumerate(tqdm(read_frames(clip, n), total=n, desc="ball", unit="f")):
+        for i, frame in enumerate(track(read_frames(clip, n), n, "ball")):
             if i < done:
                 continue
             if look[i]:
@@ -160,10 +159,10 @@ def run_ball(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
         take = np.isnan(xy[:, 0]) | (pm_conf > conf)
         xy[take], conf[take] = pm_xy[take], pm_conf[take]
     tracks_meta = cache.load_meta(d / "tracks.npz")
-    track, stats = fb.clean(xy, conf, bcfg, probe(clip).height, tracks_meta.get("cuts", []))
+    found, stats = fb.clean(xy, conf, bcfg, probe(clip).height, tracks_meta.get("cuts", []))
     stats = {"player_model_only": float((~np.isnan(pm_xy[:, 0])).mean()),
              "ball_model_sliced_only": float((~np.isnan(raw["xy"][:, 0])).mean()), **stats}
-    np.savez_compressed(out, xy=track.xy, conf=track.conf, status=track.status)
+    np.savez_compressed(out, xy=found.xy, conf=found.conf, status=found.status)
     out.with_suffix(".json").write_text(json.dumps({
         "stage": "ball", "n_frames": n, "coverage": {k: round(v, 3) if isinstance(v, float)
                                                      else v for k, v in stats.items()},
@@ -171,37 +170,18 @@ def run_ball(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
     return out
 
 
-def clip_source(clip: Path) -> tuple[Path, float] | None:
-    """(source video, start seconds) recorded by scripts/make_test_clip.py, if any."""
-    import json
-
-    side = clip.with_suffix(".source.json")
-    if not side.exists():
-        return None
-    j = json.loads(side.read_text())
-    return Path(j["source"]), float(j["start"])
-
-
-def _source_frames(clip: Path, fps: float, first: int, n: int, height: int | None):
-    """Frames first..first+n of the clip, read from its full-resolution source when known and
-    `height` asks for more than the clip has; otherwise from the clip, resized."""
+def _frames_from(clip: Path, first: int, n: int, height: int):
+    """Frames first..first+n of the clip, resized to `height` lines."""
     import cv2
 
-    src = clip_source(clip)
-    cap_h = probe(clip).height
-    if height and height > cap_h and src is not None:
-        path, start = src
-        cap = cv2.VideoCapture(str(path))
-        cap.set(cv2.CAP_PROP_POS_FRAMES, round(start * fps) + first)
-    else:
-        cap = cv2.VideoCapture(str(clip))
-        cap.set(cv2.CAP_PROP_POS_FRAMES, first)
+    cap = cv2.VideoCapture(str(clip))
+    cap.set(cv2.CAP_PROP_POS_FRAMES, first)
     try:
         for _ in range(n):
             ok, f = cap.read()
             if not ok:
                 return
-            if height and f.shape[0] != height:
+            if f.shape[0] != height:
                 f = cv2.resize(f, (round(f.shape[1] * height / f.shape[0]), height),
                                interpolation=cv2.INTER_AREA if f.shape[0] > height
                                else cv2.INTER_CUBIC)
@@ -210,15 +190,14 @@ def _source_frames(clip: Path, fps: float, first: int, n: int, height: int | Non
         cap.release()
 
 
-def render(cfg: dict, clip: Path, stage: str, out_path: Path, layers: set[str],
-           max_frames: int | None = None, fmt: str = "clip", window: tuple[int, int] | None = None
-           ) -> float:
-    """Draw the cached `stage` (detections|tracks) with the requested layers: markers, pitch_lines,
-    offside, ball, hud, moments, radar; `teams` switches to team colours, `ids` adds tracker IDs.
+def render(cfg: dict, clip: Path, out_path: Path, layers: set[str], max_frames: int | None = None,
+           layout: str = "dashboard", window: tuple[int, int] | None = None) -> None:
+    """Draw the analysed clip with the requested layers: markers, pitch_lines, offside, ball, hud,
+    moments, radar; `teams` switches to team colours, `ids` adds tracker IDs.
 
-    fmt: "clip" (clip resolution), "1080p" (16:9 at 1080p, frames from the full-resolution source
-    when the clip records one), "dashboard" (16:9 analysis screen: video plus running panels),
-    "vertical" (the 9:16 analysis screen with a ball-following square crop). window: (first, last) frame, end exclusive."""
+    layout: "dashboard" (16:9, video plus running panels), "vertical" (9:16, the same panels with a
+    ball-following square crop) or "plain" (video only). window: (first, last) frame, end
+    exclusive."""
     import numpy as np
 
     from fv.overlay import style
@@ -226,12 +205,12 @@ def render(cfg: dict, clip: Path, stage: str, out_path: Path, layers: set[str],
     from fv.overlay.boxes import BoxesLayer
 
     d = clip_dir(cfg, clip, max_frames)
-    frames = cache.load_frames(d / f"{stage}.npz")
+    frames = cache.load_frames(d / "tracks.npz")
     meta = probe(clip)
-    screen = fmt in ("dashboard", "vertical")
+    screen = layout != "plain"
     if screen:
         layers = layers - {"moments"}  # the event feed shows them
-    out_h = meta.height if fmt == "clip" else 1080
+    out_h = 1080
     s = out_h / meta.height
     style.set_ui_scale(out_h / 720)
     W, H_ = round(meta.width * s), out_h
@@ -307,12 +286,12 @@ def render(cfg: dict, clip: Path, stage: str, out_path: Path, layers: set[str],
         from fv.overlay.dashboard import Dashboard
 
         lj, lv = json.loads((d / "live.json").read_text()), np.load(d / "live.npz")
-        dash = Dashboard(cfg, fmt, {k: lv[k] for k in lj["final"]}, lj["feed"],
+        dash = Dashboard(cfg, layout, {k: lv[k] for k in lj["final"]}, lj["feed"],
                          np.load(d / "metrics.npz")["possession_team"], wide, meta.fps,
                          lj["clock_start_s"], lv["space_share"],
                          {k: lv[f"shape_{k}"] for k in ("width_m", "line_m", "speed_kmh")})
         ow, oh = dash.rect["size"]
-    if fmt == "vertical":
+    if layout == "vertical":
         from fv.export import follow_x
 
         vc = cfg["export"]["vertical"]
@@ -322,10 +301,14 @@ def render(cfg: dict, clip: Path, stage: str, out_path: Path, layers: set[str],
                     for f in sframes]
         crop_x = follow_x(ball_xy, np.array(people_x), W, round(H_ * vw / vh), meta.fps,
                           vc["follow_seconds"], vc["max_pan_px_s"] * s)
-    t0 = time.perf_counter()
     with H264Writer(out_path, ow, oh, meta.fps) as w:
-        held = None  # last radar, shown dimmed while the camera is on a close-up
-        for k, frame in enumerate(_source_frames(clip, meta.fps, first, n, out_h)):
+        held = None  # last pitch map, kept on screen while the camera is on a close-up
+        if dash and radar:
+            mapped = wide & np.isfinite(hom["H"]).all(axis=(1, 2))
+            start = int(np.argmax(mapped[first:])) + first
+            if mapped[start] and start - first <= meta.fps:
+                held = radar.image(start)
+        for k, frame in enumerate(track(_frames_from(clip, first, n, out_h), n, "draw")):
             i = first + k
             img = frame.copy()
             if wide is None or wide[i]:  # close-ups and replays keep the plain broadcast picture
@@ -336,14 +319,13 @@ def render(cfg: dict, clip: Path, stage: str, out_path: Path, layers: set[str],
                 for where, layer in per_frame:
                     if where == "over":
                         img = layer(img, i)
-                if dash and radar:
+                if dash and radar and mapped[i]:
                     held = radar.image(i)
             if dash:
                 img = dash.compose(img, i, held if held is not None else
                                    (radar.blank() if radar else None),
                                    int(crop_x[i]) if crop_x is not None else None)
             w.write(img)
-    return n / (time.perf_counter() - t0)
 
 
 def _load_teams(d: Path) -> dict[int, int] | None:
@@ -393,7 +375,6 @@ def run_teams(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
               force: bool = False) -> Path:
     """SigLIP -> UMAP -> KMeans team per track, majority-voted; goalkeepers by proximity."""
     import json
-    import os
     from collections import defaultdict
 
     import numpy as np
@@ -423,9 +404,9 @@ def run_teams(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
             if c is not None:
                 crops.append(c)
                 crop_tids.append(s.track_id)
-    os.environ.setdefault("HF_HOME", str(resolve(cfg["paths"]["hf_home"])))
     t0 = time.perf_counter()
-    emb = ft.SiglipEmbedder(cfg["models"]["siglip"], device, cfg["inference"]["siglip_batch"])(crops)
+    emb = ft.SiglipEmbedder(cfg["models"]["siglip"], device, cfg["inference"]["siglip_batch"],
+                            str(resolve(cfg["paths"]["hf_home"]) / "hub"))(crops)
     embed_s = time.perf_counter() - t0
     # goalkeepers wear a third kit, so only outfield crops decide the two clusters
     field = np.array([t in player_tracks for t in crop_tids])
@@ -483,7 +464,7 @@ def run_pitch(cfg: dict, clip: Path, device: str, max_frames: int | None = None,
         det = fp.KeypointDetector(str(resolve(cfg["models"]["pitch"]["weights"])), device,
                                   pcfg["imgsz"])
         xys, confs, t0 = [], [], time.perf_counter()
-        for batch in tqdm(_batched(read_frames(clip, n), 4), total=-(-n // 4), desc="pitch"):
+        for batch in track(_batched(read_frames(clip, n), 4), -(-n // 4), "pitch"):
             xy, c = det(batch)
             xys.append(xy)
             confs.append(c)
@@ -787,15 +768,6 @@ def run_offside(cfg: dict, clip: Path, max_frames: int | None = None) -> Path:
     return out
 
 
-def match_clock(cfg: dict, clip: Path) -> float | None:
-    """Match clock (seconds) at frame 0 of the clip, if the match config and clip source allow."""
-    c0 = cfg.get("match", {}).get("clock_at_source_start_s")
-    src = clip_source(clip)
-    if c0 is None or src is None:
-        return None
-    return float(c0) + src[1]
-
-
 def run_live(cfg: dict, clip: Path, max_frames: int | None = None) -> Path:
     """Running per-team stats and the event feed (fv.live), from cached metrics and offside."""
     import json
@@ -863,6 +835,6 @@ def run_live(cfg: dict, clip: Path, max_frames: int | None = None) -> Path:
                         **{f"shape_{k}": v for k, v in shp.items()}, **st.values)
     final = {k: [round(float(x), 3) for x in v[-1]] for k, v in st.values.items()}
     (d / "live.json").write_text(json.dumps({
-        "clock_start_s": match_clock(cfg, clip), "fps": fps, "final": final, "feed": feed},
+        "clock_start_s": live.clock_seconds(cfg["match"]["clock_at_start"]), "fps": fps, "final": final, "feed": feed},
         indent=2))
     return d / "live.npz"

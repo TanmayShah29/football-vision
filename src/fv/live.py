@@ -7,6 +7,7 @@ tracking starts; the UI labels them that way.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -128,6 +129,18 @@ def compute(n: int, fps: float, possession_team: np.ndarray, events: list[dict],
         run = {t: k for t, k in run.items() if t in seen and k}
     feed.sort(key=lambda e: e["frame"])
     return LiveStats(v, feed)
+
+
+def clock_seconds(text: str | int | None) -> int | None:
+    """"41:42" -> 2502, empty -> None. YAML already reads an unquoted 41:42 as 2502."""
+    if text is None or isinstance(text, int):
+        return text
+    if not text.strip():
+        return None
+    m = re.fullmatch(r"(\d{1,3}):([0-5]\d)", text.strip())
+    if not m:
+        raise ValueError(f"{text!r} is not minutes:seconds")
+    return int(m[1]) * 60 + int(m[2])
 
 
 def clock_text(seconds: float) -> str:

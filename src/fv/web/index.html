@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Football Vision</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='2' width='4' height='12' rx='2' fill='%23f2f2f2'/><rect x='9' y='2' width='4' height='12' rx='2' fill='%23e0315b'/></svg>">
+<style>
+:root {
+  color-scheme: dark;
+  --page: #141415; --card: #19191b; --raised: #232325; --line: rgba(237,237,237,.08);
+  --line-strong: rgba(237,237,237,.18);
+  --text: #ededed; --second: #a1a1a6; --muted: #8b8b91; --grass: #5fbf7c; --bad: #f2777a;
+  --kit-a: #F2F2F2; --kit-b: #E0315B;
+  --ease: cubic-bezier(.2,.7,.3,1);
+}
+* { box-sizing: border-box; margin: 0 }
+[hidden] { display: none !important }
+body { background: var(--page); color: var(--text); min-height: 100vh;
+  font: 400 14px/20px "Avenir Next", "Segoe UI Variable Text", "Segoe UI", Roboto, system-ui, sans-serif;
+  font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased }
+button, input, select { font: inherit; color: inherit }
+:focus-visible { outline: 2px solid var(--grass); outline-offset: 2px }
+
+.kit { display: inline-block; width: 4px; border-radius: 2px; flex: none;
+  transition: background-color .2s var(--ease) }
+.a { background: var(--kit-a) } .b { background: var(--kit-b) }
+
+header { height: 60px; padding: 0 32px; display: flex; align-items: center; gap: 4px;
+  border-bottom: 1px solid var(--line) }
+header .kit { height: 18px }
+header h1 { font-size: 17px; font-weight: 500; line-height: 1; margin-left: 8px }
+header p { margin-left: auto; color: var(--muted); font-size: 13px }
+
+main { display: grid; grid-template-columns: minmax(0,1fr) 360px; gap: 32px; padding: 32px;
+  max-width: 1520px; margin: 0 auto; align-items: start }
+
+.stage { position: relative; background: #0c0c0d; border-radius: 14px; overflow: hidden;
+  aspect-ratio: 16/9; border: 1px solid var(--line) }
+.stage video { width: 100%; height: 100%; object-fit: contain; display: block }
+.stage.over { border-color: var(--grass) }
+.caption { margin-top: 12px; color: var(--second); min-height: 20px; display: flex; gap: 16px;
+  align-items: center; justify-content: space-between }
+.noplay { position: absolute; inset: 0; display: grid; place-items: center; color: var(--second);
+  text-align: center; padding: 32px }
+
+.trim { margin-top: 20px }
+.bar { position: relative; height: 40px; border-radius: 8px; background: var(--card);
+  border: 1px solid var(--line); cursor: pointer; touch-action: none }
+.pick { position: absolute; top: -1px; bottom: -1px; min-width: 8px; border-radius: 8px;
+  background: rgba(95,191,124,.22); border: 2px solid var(--grass); cursor: grab }
+.pick:active { cursor: grabbing }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px;
+  line-height: 16px; margin-top: 8px }
+
+.steps { list-style: none; padding: 0; margin-top: 24px; border-top: 1px solid var(--line) }
+.steps li { display: grid; grid-template-columns: 20px 1fr auto; gap: 12px; align-items: center;
+  height: 44px; border-bottom: 1px solid var(--line); color: var(--muted) }
+.steps svg { width: 16px; height: 16px; stroke: var(--grass); fill: none; stroke-width: 1.5;
+  visibility: hidden }
+.steps .done { color: var(--second) } .steps .done svg { visibility: visible }
+.steps .now { color: var(--text) }
+.steps .now .meter { width: 160px }
+.meter { height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; width: 0 }
+.meter i { display: block; height: 100%; width: 100%; background: var(--grass);
+  transform-origin: left; transform: scaleX(0); transition: transform .4s var(--ease) }
+.steps .side { display: flex; align-items: center; gap: 12px; font-size: 13px }
+
+.events { list-style: none; padding: 0; margin-top: 24px; border-top: 1px solid var(--line) }
+.events button { width: 100%; height: 40px; display: flex; align-items: center; gap: 12px;
+  background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left;
+  cursor: pointer; transition: background-color .15s var(--ease) }
+.events button:hover { background: var(--card) }
+.events time { color: var(--muted); width: 44px }
+.events .kit { height: 16px }
+
+form { display: grid; gap: 28px }
+fieldset { border: 0; padding: 0; min-width: 0 }
+legend, .label { color: var(--second); font-size: 13px; padding: 0; margin-bottom: 8px; display: block }
+.drop { display: block; border: 1px dashed var(--line-strong); border-radius: 12px; padding: 20px;
+  cursor: pointer; transition: background-color .15s var(--ease), border-color .15s var(--ease) }
+.drop:hover, .drop.over { background: var(--card); border-color: var(--grass) }
+.drop:focus-within { outline: 2px solid var(--grass); outline-offset: 2px }
+.drop input { position: absolute; opacity: 0; width: 1px; height: 1px }
+.drop b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.drop span { color: var(--muted); font-size: 13px }
+.drop .meter { width: 100%; margin-top: 12px }
+
+.team { display: flex; align-items: center; height: 44px; background: var(--card); gap: 12px;
+  border: 1px solid var(--line); border-radius: 10px; padding: 0 8px 0 12px }
+.team + .team { margin-top: 8px }
+.team:focus-within { border-color: var(--line-strong) }
+.team .kit { height: 20px }
+.team input[type=text] { flex: 1; min-width: 0; background: none; border: 0; outline: 0; height: 100% }
+.team input[type=color] { width: 28px; height: 28px; padding: 0; border: 0; background: none; cursor: pointer }
+::-webkit-color-swatch-wrapper { padding: 2px }
+::-webkit-color-swatch { border-radius: 6px; border: 1px solid var(--line-strong) }
+::placeholder { color: var(--muted); opacity: 1 }
+.hint { color: var(--muted); font-size: 13px; margin-top: 8px }
+
+.choice { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 3px }
+.choice label { flex: 1; position: relative; text-align: center; height: 32px; line-height: 32px;
+  border-radius: 7px; color: var(--second); cursor: pointer; transition: background-color .15s var(--ease) }
+.choice input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
+.choice label:has(:checked) { background: var(--raised); color: var(--text) }
+.choice label:has(:focus-visible) { outline: 2px solid var(--grass) }
+.choice label:has(:disabled) { opacity: .4; cursor: default }
+.clock { width: 100%; height: 40px; background: var(--card); border: 1px solid var(--line);
+  border-radius: 10px; padding: 0 12px }
+
+.go { width: 100%; height: 48px; border: 0; border-radius: 10px; background: #f0f0ee; color: #161617;
+  font-size: 15px; font-weight: 500; cursor: pointer;
+  transition: background-color .15s var(--ease), transform .1s var(--ease) }
+.go:hover { background: #fff } .go:active { transform: scale(.985) }
+.go:disabled { background: var(--raised); color: var(--muted); cursor: default; transform: none }
+.quiet { height: 36px; padding: 0 16px; border-radius: 8px; border: 1px solid var(--line-strong);
+  background: var(--raised); cursor: pointer; text-decoration: none; color: var(--text);
+  display: inline-flex; align-items: center }
+.quiet:hover { background: #2b2b2e }
+.error { color: var(--bad) }
+
+@media (max-width: 960px) {
+  main { grid-template-columns: minmax(0,1fr); padding: 20px; gap: 28px }
+  header { padding: 0 20px } header p { display: none }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important } }
+</style>
+</head>
+<body>
+<header>
+  <i class="kit a"></i><i class="kit b"></i>
+  <h1>Football Vision</h1>
+  <p id="machine"></p>
+</header>
+<main>
+  <section aria-label="Video">
+    <div class="stage" id="stage">
+      <video id="player" src="/demo.mp4" autoplay muted loop playsinline></video>
+      <div class="noplay" id="noplay" hidden>Your browser can't preview this file, but it can still be analysed.</div>
+    </div>
+    <div class="caption"><span id="caption">Example: Real Madrid v Barcelona, made with this app</span>
+      <a class="quiet" id="download" hidden>Download video</a>
+      <button class="quiet" id="stop" hidden>Stop</button></div>
+
+    <div class="trim" id="trim" hidden>
+      <div class="bar" id="bar"><div class="pick" id="pick" role="slider" tabindex="0"
+        aria-label="Part of the clip to analyse" aria-valuemin="0"></div></div>
+      <div class="ends"><span>0:00</span><span id="total"></span></div>
+    </div>
+    <ol class="steps" id="steps" hidden></ol>
+    <ul class="events" id="events" hidden aria-label="What happened"></ul>
+  </section>
+
+  <form id="form">
+    <fieldset>
+      <legend>Match clip</legend>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="video/*,.mkv,.ts">
+        <b id="filename">Choose a video or drop it here</b>
+        <span id="filehint">The normal TV camera from the side works best</span>
+        <div class="meter" id="upmeter" hidden><i></i></div>
+      </label>
+    </fieldset>
+    <fieldset id="lengths">
+      <legend>Length to analyse</legend>
+      <div class="choice">
+        <label><input type="radio" name="len" value="5">5 s</label>
+        <label><input type="radio" name="len" value="10" checked>10 s</label>
+        <label><input type="radio" name="len" value="20">20 s</label>
+        <label><input type="radio" name="len" value="40">40 s</label>
+      </div>
+      <p class="hint" id="wait"></p>
+    </fieldset>
+    <fieldset>
+      <legend>Teams</legend>
+      <div class="team"><i class="kit a"></i>
+        <input type="text" id="name-a" maxlength="20" placeholder="Lighter shirts" aria-label="Team in the lighter shirts" autocomplete="off">
+        <input type="color" id="kit-a" value="#f2f2f2" aria-label="Colour for the team in lighter shirts"></div>
+      <div class="team"><i class="kit b"></i>
+        <input type="text" id="name-b" maxlength="20" placeholder="Darker shirts" aria-label="Team in the darker shirts" autocomplete="off">
+        <input type="color" id="kit-b" value="#e0315b" aria-label="Colour for the team in darker shirts"></div>
+    </fieldset>
+    <label><span class="label">Match clock at the start of the file</span>
+      <input class="clock" id="clock" placeholder="Optional, like 41:42" inputmode="numeric" autocomplete="off"></label>
+    <fieldset>
+      <legend>Shape</legend>
+      <div class="choice">
+        <label><input type="radio" name="layout" value="dashboard" checked>Wide</label>
+        <label><input type="radio" name="layout" value="vertical">Tall</label>
+      </div>
+    </fieldset>
+    <div>
+      <button class="go" id="go" disabled>Make the video</button>
+      <p class="hint" id="message" role="status"></p>
+    </div>
+  </form>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const mmss = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+const picked = name => document.querySelector(`[name=${name}]:checked`).value;
+let info, clip = null, total = 0, start = 0, busy = false, shown = null, timer;
+
+const length = () => Math.min(+picked("len"), total || Infinity);
+const say = (text, bad) => { $("message").textContent = text; $("message").className = bad ? "hint error" : "hint" };
+
+function duration(seconds) {
+  const m = Math.round(seconds / 60);
+  return seconds < 60 ? "under a minute" : m < 60 ? `about ${m} min` : `about ${(m / 60).toFixed(1)} h`;
+}
+function drawWait() {
+  const k = info.seconds_per_frame;
+  $("wait").textContent = k ? `Takes ${duration(length() * 25 * k)} on an M1 MacBook Air, less on newer Macs`
+    : info.device === "cuda" ? "Time left is shown once it starts"
+    : "No graphics card found, so this will be very slow. Start with 5 s";
+}
+function drawTrim() {
+  start = Math.max(0, Math.min(start, total - length()));
+  const p = $("pick");
+  p.style.left = `${100 * start / total}%`; p.style.width = `${100 * length() / total}%`;
+  p.setAttribute("aria-valuemax", Math.max(0, total - length()).toFixed(1));
+  p.setAttribute("aria-valuenow", start.toFixed(1));
+  p.setAttribute("aria-valuetext", `${mmss(start)} to ${mmss(start + length())}`);
+  $("caption").textContent = `Analysing ${mmss(start)} to ${mmss(start + length())}. Drag the green box to choose another part`;
+  drawWait();
+}
+function seek() { $("player").pause(); $("player").currentTime = start }
+
+async function addFile(file) {
+  if (!file || busy) return;
+  clip = null; $("go").disabled = true; say("");
+  $("filename").textContent = file.name; $("filehint").textContent = "Adding";
+  $("upmeter").hidden = false;
+  const r = await new Promise(done => {
+    const x = new XMLHttpRequest();
+    x.open("POST", "/api/clips");
+    x.setRequestHeader("X-Filename", encodeURIComponent(file.name));
+    x.upload.onprogress = e => $("upmeter").firstElementChild.style.transform = `scaleX(${e.loaded / e.total})`;
+    x.onload = () => done(JSON.parse(x.responseText));
+    x.onerror = () => done({error: "The app isn't answering. Check that its window is still open."});
+    x.send(file);
+  });
+  $("upmeter").hidden = true;
+  if (r.error) { $("filehint").textContent = "Choose another file"; return say(r.error, true) }
+  clip = r.clip; total = r.seconds; start = 0;
+  $("filehint").textContent = `${mmss(total)} long. Choose another`;
+  $("steps").hidden = $("events").hidden = $("download").hidden = true;
+  const v = $("player"); v.loop = false; v.controls = true; v.autoplay = false;
+  $("noplay").hidden = true;
+  v.onerror = () => $("noplay").hidden = false;
+  v.src = URL.createObjectURL(file);
+  $("total").textContent = mmss(total); $("trim").hidden = false; $("go").disabled = false;
+  drawTrim();
+}
+
+$("file").onchange = e => addFile(e.target.files[0]);
+for (const el of [$("drop"), $("stage")]) {
+  el.ondragover = e => { e.preventDefault(); el.classList.add("over") };
+  el.ondragleave = () => el.classList.remove("over");
+  el.ondrop = e => { e.preventDefault(); el.classList.remove("over"); addFile(e.dataTransfer.files[0]) };
+}
+document.querySelectorAll("[name=len]").forEach(r => r.onchange = () => clip ? drawTrim() : drawWait());
+for (const t of ["a", "b"])
+  $(`kit-${t}`).oninput = e => document.documentElement.style.setProperty(`--kit-${t}`, e.target.value);
+
+$("bar").onpointerdown = e => {
+  const box = $("bar").getBoundingClientRect(), at = x => (x - box.left) / box.width * total;
+  const grab = e.target === $("pick") ? at(e.clientX) - start : length() / 2;
+  const move = ev => { start = at(ev.clientX) - grab; drawTrim(); seek() };
+  $("bar").setPointerCapture(e.pointerId); move(e);
+  $("bar").onpointermove = move;
+  $("bar").onpointerup = $("bar").onpointercancel = () => $("bar").onpointermove = null;
+};
+$("pick").onkeydown = e => {
+  const d = {ArrowLeft: -1, ArrowRight: 1, PageDown: -10, PageUp: 10}[e.key];
+  if (d) { e.preventDefault(); start += d; drawTrim(); seek() }
+};
+
+const post = (url, body) => fetch(url, {method: "POST", headers: {"Content-Type": "application/json"},
+  body: JSON.stringify(body)}).then(r => r.json());
+
+$("form").onsubmit = async e => {
+  e.preventDefault();
+  if (!clip || busy) return;
+  say("");
+  const r = await post("/api/runs", {clip, start, seconds: length(), layout: picked("layout"),
+    names: [$("name-a").value, $("name-b").value], colours: [$("kit-a").value, $("kit-b").value],
+    clock: $("clock").value}).catch(() => ({error: "The app isn't answering. Check that its window is still open."}));
+  if (r.error) return say(r.error, true);
+  follow(r);
+};
+$("stop").onclick = () => { post(`/api/runs/${shown}/cancel`, {}); $("stop").disabled = true };
+
+function setBusy(on) {
+  busy = on; $("stop").hidden = !on; $("go").disabled = on || !clip; $("file").disabled = on;
+  document.querySelectorAll("[name=len]").forEach(r => r.disabled = on);
+  $("go").textContent = on ? "Working" : "Make the video";
+}
+function drawSteps(r) {
+  const list = $("steps");
+  if (!list.children.length)
+    list.innerHTML = info.steps.map(() => `<li><svg viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></svg><span></span><span class="side"><em style="font-style:normal"></em><div class="meter"><i></i></div></span></li>`).join("");
+  [...list.children].forEach((li, i) => {
+    const now = i === r.step && r.status === "running";
+    li.className = i < r.step || r.status === "done" ? "done" : now ? "now" : "";
+    li.children[1].textContent = now && r.note || info.steps[i];
+    li.querySelector("em").textContent = now && r.left != null ? `${duration(r.left)} left` : "";
+    li.querySelector("i").style.transform = `scaleX(${now ? r.share : 0})`;
+  });
+  list.hidden = false;
+}
+function follow(r) {
+  clearTimeout(timer); shown = r.id;
+  $("trim").hidden = $("events").hidden = $("download").hidden = true;
+  if (r.status === "running") {
+    if (!busy) { setBusy(true); $("stop").disabled = false }
+    $("caption").textContent = r.stopping ? "Stopping after the current frame"
+      : "You can close this tab and come back. Keep the app's window open";
+    drawSteps(r);
+    timer = setTimeout(async () => {
+      try { follow(await (await fetch("/api/run")).json()) }
+      catch { setBusy(false); say("The app stopped. Open it again, and the same clip continues where it was.", true) }
+    }, 1000);
+    return;
+  }
+  setBusy(false); $("steps").hidden = true;
+  if (r.status === "done") return showResult(r);
+  if (clip) { $("trim").hidden = false; drawTrim() }
+  else $("caption").textContent = "";
+  say(r.status === "cancelled" ? "Stopped. Finished steps are saved for this part of the clip." : r.error, r.status === "failed");
+}
+function showResult(r) {
+  const v = $("player"), src = `/api/runs/${r.id}/video`;
+  v.onerror = null; $("noplay").hidden = true;
+  v.autoplay = v.controls = v.loop = v.muted = true; v.src = src;
+  $("caption").textContent = r.events.length ? "Your video is ready. Pick a moment below to jump to it" : "Your video is ready";
+  $("download").href = `${src}?download`; $("download").hidden = false;
+  $("events").replaceChildren(...r.events.map(e => {
+    const li = document.createElement("li"), b = document.createElement("button");
+    const t = document.createElement("time"), k = document.createElement("i"), s = document.createElement("span");
+    t.textContent = e.clock; k.className = `kit ${"ab"[e.team]}`; s.textContent = e.text;
+    b.append(t, k, s); b.onclick = () => { v.currentTime = Math.max(0, e.at - 1); v.play() };
+    li.append(b); return li;
+  }));
+  $("events").hidden = !r.events.length;
+}
+
+fetch("/api/info").then(r => r.json()).then(i => {
+  info = i;
+  $("machine").textContent = {mps: "Running on this Mac. Your video stays here", cuda: "Running on your NVIDIA graphics card",
+    cpu: "Running without a graphics card"}[i.device];
+  drawWait();
+  if (i.run && i.run.status !== "cancelled" && i.run.status !== "failed") follow(i.run);
+});
+</script>
+</body>
+</html>

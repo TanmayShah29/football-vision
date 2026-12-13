@@ -1,47 +1,32 @@
-# Football Vision — default config. Every path, model ID, threshold and colour lives here.
+# Football Vision settings. Every path, model, threshold and colour lives here.
 
 device: auto            # auto | cuda | mps | cpu  (auto = cuda -> mps -> cpu)
 seed: 42
 
 paths:
-  data: data
-  raw: data/raw
   cache: cache
   weights: weights
   outputs: outputs
   hf_home: weights/hf
-  test_clip: data/test_clip.mp4
 
-# Weights from roboflow/sports (examples/soccer/setup.sh), fetched by scripts/download_weights.sh.
-# YOLOv8 weights: AGPL-3.0 (Ultralytics). Code in roboflow/sports: MIT.
+# YOLOv8 weights published by roboflow/sports, downloaded on first use. AGPL-3.0 (Ultralytics).
 models:
   player:
     weights: weights/football-player-detection.pt
     gdrive_id: 17PXFNlx-jI7VjVo_vQnB1sONjRyvoB-q
     classes: {ball: 0, goalkeeper: 1, player: 2, referee: 3}
-    # Hosted alternative (detector.backend: roboflow): "<project>/<version>" from the Universe page.
-    roboflow_model_id: null
   ball:
     weights: weights/football-ball-detection.pt
     gdrive_id: 1isw4wx-MK9h9LMr36VvIWlJD6ppUvw7V
   pitch:
     weights: weights/football-pitch-detection.pt
     gdrive_id: 1Ma5Kt86tgpdjCTKfum79YMgNnSjcoOyf
-  siglip: google/siglip-base-patch16-224   # cached in paths.hf_home
-
-# Roboflow Universe datasets the weights were trained on (used by the fine-tuning script in M2).
-datasets:
-  roboflow_workspace: roboflow-jvuqo
-  player: football-players-detection-3zvbc
-  ball: football-ball-detection-rejhg
-  pitch: football-field-detection-f07vi
+  siglip: google/siglip-base-patch16-224   # saved in paths.hf_home
 
 match:
-  # Match clock (seconds) at t = 0 of the source video. Set it per match (configs/matches/*.yaml);
-  # when null the panels show video time.
-  clock_at_source_start_s: null
+  clock_at_start: null          # match clock at the start of the video, like "41:42"; null counts from 00:00
   # Optional [team 0, team 1] possession so far in the match, for clips cut from a longer match. It
-  # replaces the measured running stats on the analysis screen and is always marked "est.".
+  # replaces the measured possession on the analysis screen and is always marked "est.".
   possession_estimate: null
 
 dashboard:
@@ -62,37 +47,12 @@ space:
   softness_m: 2.0               # distance advantage at which control is ~73% sure
   alpha: 0.5
 
-sources:
-  # Official upload by the rights holder (LALIGA EA SPORTS channel). Kick-off is at 7:29 in the
-  # video; the section is match minutes 35-45 (Fermín 1-1 and Bellingham 2-1).
-  youtube:
-    url: https://www.youtube.com/watch?v=TSIV7SW8nq8
-    title: "Real Madrid 2 - 1 FC Barcelona 2025/26 FULL MATCH (LALIGA EA SPORTS)"
-    section: "*2549-3149"
-    file: data/raw/rma_bar_2025_clasico_35-45.mp4
-  dfl:
-    competition: dfl-bundesliga-data-shootout
-    # Only named files are fetched; the full competition download is too large for this disk.
-    files: []
-
-test_clip:
-  source: data/raw/rma_bar_2025_clasico_35-45.mp4
-  # 561.0-573.0 s of the section (about 44'): one wide main-camera take panning across the pitch.
-  # Found with scripts/find_shots.py; other long wide takes: 523-554 s, 65-92 s.
-  start: 561.0
-  duration: 12
-  height: 1080                  # working resolution; full source resolution keeps the ~8 px ball detectable
-
-detector:
-  backend: local        # local (.pt via ultralytics) | roboflow (hosted, needs ROBOFLOW_API_KEY)
-
 inference:
   imgsz: 1280
   detect_batch: 2
   conf: 0.3
   nms_iou: 0.5
-  # M1 Air has 8 GB unified memory: keep batches small.
-  siglip_batch: 16
+  siglip_batch: 16             # batches are small enough for 8 GB of memory
 
 tracker:
   type: botsort                 # botsort (camera-motion compensated) | bytetrack (baseline)
@@ -111,9 +71,8 @@ overlay:
     goalkeeper: "#FF5CA8"
     player: "#00C2FF"
     referee: "#FFE45C"
-  # Team colours are assigned to clusters 0/1 after M4; names are short tags on the labels.
   team_colors: ["#F2F2F2", "#E0315B"]
-  team_names: ["Team A", "Team B"]  # lighter kit first; override per clip with --team-names
+  team_names: ["Team A", "Team B"]  # lighter kit first
   unknown_color: "#8A8A8A"
   ball_ring_color: "#FFFFFF"     # the ball is outlined, never filled
   ball_ring_radius: 9
@@ -131,7 +90,7 @@ ball:
   slice_wh: [640, 640]          # sv.InferenceSlicer tile size (also the model imgsz)
   overlap_wh: [128, 128]
   nms_iou: 0.1                  # merge duplicates of the ball across overlapping tiles
-  slice_batch: 4                # tiles per forward pass (8 GB M1: keep small)
+  slice_batch: 4                # tiles per forward pass
   use_player_model_ball: true   # also take the player model's ball boxes as candidates
   max_step_px_720: 40           # max plausible ball movement per frame at 720p (scaled by height)
   outlier_window: 5             # frames each side used to judge an outlier
@@ -163,12 +122,11 @@ pitch:
   kp_min_conf: 0.5              # use a keypoint only above this confidence
   min_points: 5                 # skip frames with fewer usable keypoints / RANSAC inliers
   # Keypoints 11, 12, 19, 20 are virtual (goal-box lines extended to the 18-yard line): nothing
-  # is painted there and RANSAC rejected them in 60-84% of test-clip frames.
+  # is painted there.
   ignore_keypoints: [11, 12, 19, 20]
   ransac_px_720: 8.0            # RANSAC reprojection threshold at 720p, scaled by height
   max_error_px_720: 27          # drop a frame's map if the pitch marks land further off than this
-  smooth_window: 3              # centred median window (frames each side); ±3 cut jitter 3x
-                                # vs raw fits at +1 px reprojection error on the test clip
+  smooth_window: 3              # centred median window (frames each side)
 
 radar:
   width_frac: 0.22

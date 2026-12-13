@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import shutil
 import subprocess
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -40,6 +41,14 @@ def read_frames(path: Path, max_frames: int | None = None) -> Iterator[np.ndarra
             i += 1
     finally:
         cap.release()
+
+
+def ensure_ffmpeg() -> None:
+    """Use the installed ffmpeg and ffprobe; if there are none, fetch a ready-made copy once."""
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        import static_ffmpeg
+
+        static_ffmpeg.add_paths()
 
 
 class H264Writer:

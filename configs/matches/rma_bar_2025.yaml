@@ -1,8 +1,0 @@
-# Real Madrid 2-1 Barcelona, LaLiga 2025/26. Use with: python -m fv --config <this file> run ...
-overlay:
-  team_names: ["Real Madrid", "Barcelona"]   # lighter kit first
-match:
-  clock_at_source_start_s: 2101   # the downloaded section starts at 35:01 (from the scoreboard)
-  # Estimate, not a measurement: the published full-time split (Sky Sports, StatMuse), used as the
-  # best guess for the 42nd minute. Set to null to show what the pipeline measured in the clip.
-  possession_estimate: [32, 68]

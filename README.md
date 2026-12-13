@@ -1,129 +1,119 @@
 # Football Vision
 
-Turns ordinary broadcast football video into a running match analysis: who has the ball, who controls the space, where every visible player is on the pitch, and what just happened, all on the match clock.
+Give it a clip of a football match from TV. It gives you back the same clip with every player tracked, the pitch mapped, and live match stats around it.
 
-It needs one broadcast feed, not stadium tracking cameras.
+![Football Vision following Real Madrid's winning goal against Barcelona](docs/demo.gif)
 
-## What you get
-- **Analysis screen** (16:9 and 9:16): the annotated video beside live-style panels. Panels hold their values during close-ups and replays and carry on when the wide camera returns.
-- **Players, goalkeepers, referees and ball** detected and tracked, with camera-motion compensation.
-- **Teams** found automatically from shirts, with no colours to configure. A shirt check keeps referees out of teams and corrects wrongly detected goalkeepers.
-- **Pitch map**: every player in metres on a 105 × 68 m pitch, with the space each team controls, shaded only where the camera can see.
-- **Space control graph and team shape**: which team holds more of the pitch over time, plus each team's width, defensive line and average speed.
-- **Running stats**: possession, passes, ball wins, box entries, distance and top speed.
-- **Event feed and possession timeline** stamped with the match clock.
+It works from one ordinary broadcast feed. No stadium cameras, no setup per match, no account, and the video never leaves your computer.
+
+## Start
+
+1. [Download the project](https://github.com/TanmayShah29/football-vision/archive/refs/heads/main.zip) and unzip it.
+2. Open the folder and double-click **`start.command`** on a Mac, or **`start.bat`** on Windows. On Linux, run `./start.command`.
+3. The app opens in your browser. Drop in a clip, name the teams, and press **Make the video**.
+
+![The app: an example video on the left, with clip, length and team settings on the right](docs/app.jpg)
+
+The first start installs everything it needs. The first video also downloads the models, about 1.3 GB in total. After that it works offline.
+
+**If your Mac blocks the file:** open System Settings, then Privacy & Security, and choose Open Anyway. You can also open Terminal in the folder and run `bash start.command`.
+
+### How long it takes
+| Computer | 10 seconds of video |
+|---|---|
+| M1 MacBook Air, 8 GB | 20 to 25 minutes |
+| NVIDIA graphics card | not measured yet, expected to be much faster |
+| No graphics card | very slow, try 5 seconds first |
+
+You can stop at any time. Finished work is saved, and the same clip carries on where it left off.
+
+**No fast computer?** Run it on a free Google GPU: [open the notebook in Colab](https://colab.research.google.com/github/TanmayShah29/football-vision/blob/main/notebooks/colab.ipynb), choose Runtime, then Run all.
+
+### Clips that work well
+- The normal TV camera from the side, with pitch lines in view. A penalty area or the centre circle helps most.
+- 720p or better. The ball is only a few pixels wide below that.
+- Close-ups and replays are fine. They are left untouched, and the panels hold until the wide camera returns.
+
+## What you see
+
+- **Players and ball**: team-coloured rings, the ball carrier's speed, and the distance to the nearest opponent.
+- **Pitch map**: where everyone is, with the grass each team would reach first shaded in its colour.
+- **Who controls the space**: that share over time.
+- **Team shape**: width, defensive line and average speed of the players in view.
+- **Match events**: passes, ball wins, box entries, sprints, and shifts in space or shape.
 - **Offside line** at the moment of a pass, drawn only when the last defenders are in view.
-- **Data files**: every stage writes JSON/NPZ to `cache/<clip>/` for your own analysis.
 
 ## How it works
+
 ```mermaid
 flowchart LR
-  V[Broadcast video] --> D[YOLOv8: players, keepers, referees]
-  V --> B[YOLOv8 on tiles: ball]
-  V --> K[YOLOv8-pose: pitch keypoints]
-  D --> T[BoT-SORT tracking, reset at cuts]
-  T --> S[SigLIP + UMAP + KMeans: teams]
-  K --> H[RANSAC homography, smoothed]
-  D --> B
+  V[Clip] --> D[Find players]
+  V --> B[Find the ball, in tiles]
+  V --> K[Find pitch lines]
+  D --> T[Track each player]
+  T --> S[Sort into teams by shirt]
+  K --> H[Map the camera to the pitch]
   T --> P[Positions in metres]
-  H --> P
   B --> P
-  P --> W{Wide shot?}
-  W -- yes --> M[Speed, possession, offside, space]
-  W -- no --> X[Hold stats, plain picture]
-  S --> M
-  M --> L[Running stats + event feed]
-  L --> O[Analysis screen]
-  X --> O
+  H --> P
+  S --> M[Speed, space, shape, events]
+  P --> M
+  M --> O[Finished video]
 ```
 
-Choices that matter on real broadcast footage:
-- **Cuts are handled.** Tracks reset at every cut, IDs are never reused, and speeds never span a cut.
-- **Only wide shots are measured.** A shot counts if the pitch can be mapped in at least 70% of its frames and players look small.
-- **Bad pitch maps are rejected.** If the mapped lines don't land on the painted ones, that frame is not measured.
-- **Unreliable numbers are dropped.** Speeds above 36 km/h are rejected, and a top speed must be held for half a second.
-- **The ball model runs on tiles at full resolution**, because the ball is only a few pixels wide.
+| Step | Method |
+|---|---|
+| Players, referees, ball, pitch lines | YOLOv8 models from [roboflow/sports](https://github.com/roboflow/sports) |
+| Tracking | BoT-SORT with camera-motion compensation, reset at every cut |
+| Teams | SigLIP image features, UMAP and KMeans, then a shirt-colour check |
+| Pitch map | RANSAC homography, smoothed, rejected when it misses the painted lines |
+| Speed | Savitzky-Golay smoothing over 2 seconds, nothing above 36 km/h accepted |
 
-## Quick start
-Needs Python 3.11, [uv](https://docs.astral.sh/uv/) and ffmpeg. Runs on NVIDIA GPUs, Apple Silicon or CPU.
+TV footage is messy, so most of the work is knowing when not to measure. Close-ups, replays and badly mapped frames are left out, and a number that can't be trusted isn't shown.
+
+## Accuracy
+
+Measured on a 48-second clip with eight cuts, close-ups and a goal:
+
+- The ball was found in 74% of wide-camera frames and filled in for another 18%.
+- The pitch was mapped in 64% of all frames, close-ups included.
+- Points that stand still on the pitch appear to move at 1.2 km/h, which is the noise in the speed readings.
+
+Good to know:
+- Only players in view are counted.
+- Passes and ball wins come from who is nearest the ball, so headers and deflections can be missed.
+- Players are not identified by name. One who leaves the picture returns as a new player.
+- The offside line is a guide, not a refereeing decision.
+
+## Command line
+
 ```bash
-git clone https://github.com/TanmayShah29/football-vision.git
-cd football-vision
-uv sync
-uv run python scripts/download_weights.py
-uv run python -m fv info
-uv run python -m fv run --clip my_clip.mp4 --mode full --format dashboard --team-names "Home,Away"
+uv run python -m fv run clip.mp4 --team-names "Real Madrid,Barcelona"
 ```
-List the team in the lighter kit first. The video is written to `outputs/`.
-
-To reproduce the demo, download the section of the match, cut the clip, and use its match file:
-```bash
-bash scripts/download_youtube.sh
-uv run python scripts/make_test_clip.py --start 378 --duration 48 --out data/showcase.mp4
-uv run python -m fv --config configs/matches/rma_bar_2025.yaml run --clip data/showcase.mp4 --mode full --format dashboard --window 23.4:48
-```
-
-### Your own match
-Copy `configs/matches/rma_bar_2025.yaml`, then set the team names and the match clock at the start of your video. Every other setting is in [configs/default.yaml](configs/default.yaml).
 
 | Option | What it does |
 |---|---|
-| `--format dashboard` | 16:9 analysis screen |
-| `--format vertical` | 9:16 analysis screen that follows the ball |
-| `--format 1080p` | full-screen video with overlays |
-| `--window auto` or `A:B` | export only the most eventful stretch, or seconds A to B |
-| `--mode` | stop after an earlier stage (`track`, `ball`, `teams`, `pitch`, ...) |
-| `--layers` | choose exactly which overlays are drawn |
+| `--layout` | `dashboard` (16:9), `vertical` (9:16), `plain` (video only) or `all` |
+| `--window 10:25` | export only these seconds, or `auto` for the most eventful stretch |
+| `--config my_match.yaml` | your own settings, see [the example](configs/example_match.yaml) |
+| `--layers` | choose exactly what is drawn |
 
-**Match possession on a short clip.** A clip can't know the possession of the whole match. `match.possession_estimate` lets you supply one; it replaces the measured running stats and is always marked "est." on screen. The example match file uses the published full-time split (32% to 68%) as an estimate. Set it to `null` to show what the pipeline measured.
+Every setting is in [configs/default.yaml](configs/default.yaml). Each step saves its results to `cache/<clip>/` as JSON and NPZ, ready for your own analysis. `python -m fv bench clip.mp4` prints the speed of each step.
 
-### A full match
-Nothing in the pipeline is specific to a clip, but process **each half as its own file**: teams swap ends at half-time, and attacking direction is worked out once per file. Use a GPU for anything longer than a minute or two. A full match has not been run end to end yet.
+For a full match, process each half as its own file, because teams swap ends. Use a GPU. A full match has not been run end to end yet.
 
-## Speed
-`scripts/bench.py` prints this table from the timings each stage saves.
+## Contributing
 
-<!-- bench:start -->
-Apple M1 Air (8 GB), 1,200 frames at 1080p:
-
-| Stage | FPS |
-|---|---|
-| player detection | 0.85 |
-| tracking | 37.08 |
-| ball detection (tiled) | 0.38 |
-| pitch keypoints | 3.89 |
-| team embeddings | 12.48 |
-| **all stages** | **0.24** |
-<!-- bench:end -->
-
-This is **not real time**. The three detectors are YOLOv8x-size and account for almost all of the time. The route to real time is an NVIDIA GPU, small fine-tuned detectors (`scripts/finetune_detector.py`) and TensorRT. That has not been measured here, so no number is claimed. The running totals only look backwards, so they suit streaming, but teams and smoothing currently need the whole file.
-
-## Accuracy
-| Check | Result |
-|---|---|
-| Team assignment, hand-labelled players in 2 frames | 26 / 26 |
-| Pitch mapping error on a clean wide shot (720p) | 4.4 px median |
-| Speed noise, measured on fixed landmarks | 1.2 km/h median |
-| Ball found in wide shots, 48 s demo clip | detected in 74% of frames, filled in for another 18% |
-| Pitch mapped, 48 s demo clip including close-ups | 64% of frames |
-
-These are small checks, not a benchmark. HOTA and IDF1 on SoccerNet are planned.
-
-## Known limits
-- Only players in view are counted, so team distances are lower than official figures.
-- Passes and ball wins are inferred from who is nearest the ball. Headers, deflections and ball-in-the-air moments are missed or misread.
-- The ball is lost when it is hidden, blurred, or in front of the crowd.
-- A player who leaves the view comes back with a new ID. There is no player identification.
-- The offside line is a guide. One camera cannot match official systems.
-
-## Development
 ```bash
-.claude/check.sh    # lint and tests
+uv run pytest
+uv run ruff check src tests
 ```
-Code is in `src/fv/`: one module per stage, `overlay/` for drawing, `pipeline.py` to connect them. Progress notes are in [PROGRESS.md](PROGRESS.md).
 
-## Credits and licences
-- [roboflow/sports](https://github.com/roboflow/sports) (MIT): model weights, datasets and the original recipe this builds on.
-- [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) is AGPL-3.0, which affects how you may distribute or host anything built with it. [supervision](https://github.com/roboflow/supervision) is MIT.
-- Space control is a simplified version of the pitch-control idea popularised by [Friends of Tracking](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking).
-- Demo footage © LALIGA, from the official LALIGA EA SPORTS YouTube channel. No footage or weights are included in this repository. Sources are in [docs/DATA.md](docs/DATA.md).
+Each step is one module in `src/fv/`, joined in `pipeline.py`. Drawing is in `overlay/`, and the app is `server.py` with `web/index.html`.
+
+## Credits
+
+- Models and the original recipe: [roboflow/sports](https://github.com/roboflow/sports) (MIT).
+- Detection: [Ultralytics YOLOv8](https://github.com/ultralytics/ultralytics) (AGPL-3.0, which applies to anything you distribute or host with it).
+- Space control follows the pitch-control idea shared by [Friends of Tracking](https://github.com/Friends-of-Tracking-Data-FoTD/LaurieOnTracking).
+- Demo footage © LALIGA, from the official LALIGA EA SPORTS YouTube channel.

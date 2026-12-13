@@ -1,4 +1,3 @@
-import importlib.util
 from pathlib import Path
 
 import pytest
@@ -6,13 +5,6 @@ import torch
 
 from fv.config import ROOT, load_config, resolve
 from fv.device import select_device
-
-
-def _load_script(name: str):
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
 
 
 def _fake_hw(monkeypatch, cuda: bool, mps: bool) -> None:
@@ -53,8 +45,3 @@ def test_config_loads_and_merges(tmp_path: Path):
 
 def test_resolve_is_repo_relative():
     assert resolve("data/x.mp4") == ROOT / "data" / "x.mp4"
-
-
-def test_longest_shots_orders_by_length():
-    fs = _load_script("find_shots")
-    assert fs.longest_shots([10.0, 12.0, 30.0], 35.0, 2) == [(12.0, 30.0), (0.0, 10.0)]
