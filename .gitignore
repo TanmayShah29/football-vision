@@ -1,0 +1,32 @@
+# data and artefacts
+data/
+cache/
+weights/
+outputs/*
+!outputs/.gitkeep
+!outputs/linkedin_post.md
+!outputs/resume_bullets.md
+*.pt
+*.onnx
+*.engine
+
+# secrets
+.env
+.env.*
+!.env.example
+kaggle.json
+
+# python / tooling
+.venv/
+.uv-cache/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+runs/
+.DS_Store
+.yolo/
+
+# broadcast frames are not ours to publish
+labels/*.jpg
